@@ -16,7 +16,6 @@ import { SettingID } from '../typings/Enums';
 import AlarmEvents from './AlarmEvents';
 import { scheduleTabActionUpdate } from './BrowserActionService';
 import CleanupMarker from './CleanupMarker';
-import type { CookieChangeInfo } from './CookieEvents';
 import {
   cadLog,
   createPartialTabInfo,
@@ -55,165 +54,145 @@ export default class TabEvents extends StoreUser {
       [TabEvents.TAB_TO_DOMAIN_STORAGE_KEY]: TabEvents.tabToDomain,
     });
 
-  public static onTabDiscarded(
+  public static async onTabUpdated(
     tabId: number,
     changeInfo: browser.Tabs.OnUpdatedChangeInfoType,
     tab: browser.Tabs.Tab,
-  ): void {
-    if (getSetting(StoreUser.store.getState(), SettingID.CLEAN_DISCARDED)) {
-      const debug = getSetting(
-        StoreUser.store.getState(),
-        SettingID.DEBUG_MODE,
-      ) as boolean;
-      const partialTabInfo = createPartialTabInfo(tab);
-      // Truncate ChangeInfo.favIconUrl as we have no use for it in debug.
-      if (changeInfo.favIconUrl && debug) {
-        changeInfo.favIconUrl = '***';
-      }
-      if (changeInfo.discarded || tab.discarded) {
-        cadLog(
-          {
-            msg: 'TabEvents.onTabDiscarded: Tab was discarded.  Executing cleanFromTabEvents',
-            x: { tabId, changeInfo, partialTabInfo },
-          },
-          debug,
-        );
-        TabEvents.cleanFromTabEvents();
-      } else {
-        cadLog(
-          {
-            msg: 'TabEvents.onTabDiscarded:  Tab was not discarded.',
-            x: { tabId, changeInfo, partialTabInfo },
-          },
-          debug,
-        );
-      }
-    }
-  }
-  public static async onTabUpdate(
-    tabId: number,
-    changeInfo: browser.Tabs.OnUpdatedChangeInfoType & {
-      cookieChanged?: CookieChangeInfo;
-    },
-    tab: browser.Tabs.Tab,
   ): Promise<void> {
-    if (changeInfo.status !== 'complete' && !changeInfo.cookieChanged) return;
-
     const debug = getSetting(
       StoreUser.store.getState(),
       SettingID.DEBUG_MODE,
     ) as boolean;
     const partialTabInfo = createPartialTabInfo(tab);
+
     // Truncate ChangeInfo.favIconUrl as we have no use for it in debug.
     if (changeInfo.favIconUrl && debug) {
       changeInfo.favIconUrl = '***';
     }
-    cadLog(
-      {
-        msg: 'TabEvents.onTabUpdate: cleanup marker check started and tab action update queued.',
-        x: { tabId, changeInfo, partialTabInfo },
-      },
-      debug,
+
+    const tasks: Array<Promise<void>> = [];
+
+    if (changeInfo.status === 'complete') {
+      tasks.push(
+        CleanupMarker.register(tab),
+        scheduleTabActionUpdate(tabId, StoreUser.store.getState),
+      );
+    }
+
+    if (tab.status === 'complete') {
+      tasks.push(
+        TabEvents.onDomainChanged(tabId, changeInfo, partialTabInfo, debug),
+      );
+    }
+
+    tasks.push(
+      TabEvents.onTabDiscarded(tabId, changeInfo, partialTabInfo, debug),
     );
 
-    await Promise.all([
-      CleanupMarker.register(tab),
-      scheduleTabActionUpdate(tabId, StoreUser.store.getState),
-    ]);
+    await Promise.all(tasks);
   }
 
-  public static async onDomainChange(
+  public static async onTabDiscarded(
     tabId: number,
     changeInfo: browser.Tabs.OnUpdatedChangeInfoType,
-    tab: browser.Tabs.Tab,
+    tab: Partial<browser.Tabs.Tab>,
+    debug: boolean,
   ): Promise<void> {
-    const debug = getSetting(
-      StoreUser.store.getState(),
-      SettingID.DEBUG_MODE,
-    ) as boolean;
-    if (tab.status === 'complete') {
-      const partialTabInfo = createPartialTabInfo(tab);
-      const mainDomain = extractMainDomain(getHostname(tab.url));
-      // Truncate ChangeInfo.favIconUrl as we have no use for it in debug.
-      if (changeInfo.favIconUrl && debug) {
-        changeInfo.favIconUrl = '***';
-      }
-      if (TabEvents.tabToDomain[tabId] === undefined && mainDomain !== '') {
-        cadLog(
-          {
-            msg: 'TabEvents.onDomainChange: First mainDomain set.',
-            x: { tabId, changeInfo, mainDomain, partialTabInfo },
-          },
-          debug,
-        );
-        TabEvents.tabToDomain[tabId] = mainDomain;
-        await TabEvents.saveTabToDomain();
-      } else if (
-        TabEvents.tabToDomain[tabId] !== mainDomain &&
-        (mainDomain !== '' ||
-          tab.url === 'about:blank' ||
-          tab.url === 'about:home' ||
-          tab.url === 'about:newtab' ||
-          tab.url === 'chrome://newtab/')
-      ) {
-        const oldMainDomain = TabEvents.tabToDomain[tabId];
-        TabEvents.tabToDomain[tabId] = mainDomain;
-        await TabEvents.saveTabToDomain();
-        if (
-          getSetting(StoreUser.store.getState(), SettingID.CLEAN_DOMAIN_CHANGE)
-        ) {
-          if (oldMainDomain === '') {
-            cadLog(
-              {
-                msg: 'TabEvents.onDomainChange: mainDomain has changed, but previous domain may have been a blank or new tab.  Not executing domainChangeCleanup',
-                x: { tabId, changeInfo, partialTabInfo },
-              },
-              debug,
-            );
-            return;
-          }
-          cadLog(
-            {
-              msg: 'TabEvents.onDomainChange: mainDomain has changed.  Executing domainChangeCleanup',
-              x: {
-                tabId,
-                changeInfo,
-                oldMainDomain,
-                mainDomain,
-                partialTabInfo,
-              },
-            },
-            debug,
-          );
-          TabEvents.cleanFromTabEvents();
-        } else {
-          cadLog(
-            {
-              msg: 'TabEvents.onDomainChange: mainDomain has changed, but cleanOnDomainChange is not enabled.  Not cleaning.',
-              x: {
-                tabId,
-                changeInfo,
-                oldMainDomain,
-                mainDomain,
-                partialTabInfo,
-              },
-            },
-            debug,
-          );
-        }
-      } else {
-        cadLog(
-          {
-            msg: 'TabEvents.onDomainChange: mainDomain has not changed yet.',
-            x: { tabId, changeInfo, mainDomain, partialTabInfo },
-          },
-          debug,
-        );
-      }
+    if (!getSetting(StoreUser.store.getState(), SettingID.CLEAN_DISCARDED)) {
+      return;
+    }
+
+    if (changeInfo.discarded || tab.discarded) {
+      cadLog(
+        {
+          msg: 'TabEvents.onTabDiscarded: Tab was discarded.  Executing cleanFromTabEvents',
+          x: { tabId, changeInfo, tab },
+        },
+        debug,
+      );
+      await TabEvents.cleanFromTabEvents();
+    } else {
+      cadLog(
+        {
+          msg: 'TabEvents.onTabDiscarded:  Tab was not discarded.',
+          x: { tabId, changeInfo, tab },
+        },
+        debug,
+      );
     }
   }
 
-  public static async onDomainChangeRemove(
+  public static async onDomainChanged(
+    tabId: number,
+    changeInfo: browser.Tabs.OnUpdatedChangeInfoType,
+    tab: Partial<browser.Tabs.Tab>,
+    debug: boolean,
+  ): Promise<void> {
+    const mainDomain = extractMainDomain(getHostname(tab.url));
+
+    if (TabEvents.tabToDomain[tabId] === undefined && mainDomain !== '') {
+      cadLog(
+        {
+          msg: 'TabEvents.onDomainChange: First mainDomain set.',
+          x: { tabId, changeInfo, mainDomain, tab },
+        },
+        debug,
+      );
+      TabEvents.tabToDomain[tabId] = mainDomain;
+      await TabEvents.saveTabToDomain();
+    } else if (
+      TabEvents.tabToDomain[tabId] !== mainDomain &&
+      (mainDomain !== '' ||
+        tab.url === 'about:blank' ||
+        tab.url === 'about:home' ||
+        tab.url === 'about:newtab' ||
+        tab.url === 'chrome://newtab/')
+    ) {
+      const oldMainDomain = TabEvents.tabToDomain[tabId];
+      TabEvents.tabToDomain[tabId] = mainDomain;
+      await TabEvents.saveTabToDomain();
+
+      if (
+        getSetting(StoreUser.store.getState(), SettingID.CLEAN_DOMAIN_CHANGE)
+      ) {
+        if (oldMainDomain === '') {
+          cadLog(
+            {
+              msg: 'TabEvents.onDomainChange: mainDomain has changed, but previous domain may have been a blank or new tab.  Not executing domainChangeCleanup',
+              x: { tabId, changeInfo, tab },
+            },
+            debug,
+          );
+          return;
+        }
+
+        cadLog(
+          {
+            msg: 'TabEvents.onDomainChange: mainDomain has changed.  Executing domainChangeCleanup',
+            x: {
+              tabId,
+              changeInfo,
+              oldMainDomain,
+              mainDomain,
+              tab,
+            },
+          },
+          debug,
+        );
+        await TabEvents.cleanFromTabEvents();
+      }
+    } else {
+      cadLog(
+        {
+          msg: 'TabEvents.onDomainChange: mainDomain has not changed yet.',
+          x: { tabId, changeInfo, mainDomain, tab },
+        },
+        debug,
+      );
+    }
+  }
+
+  public static async onTabRemoved(
     tabId: number,
     removeInfo: {
       windowId: number;
@@ -227,15 +206,32 @@ export default class TabEvents extends StoreUser {
       },
       getSetting(StoreUser.store.getState(), SettingID.DEBUG_MODE) as boolean,
     );
+
     // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
     delete TabEvents.tabToDomain[tabId];
-    await TabEvents.saveTabToDomain();
+
+    await Promise.all([
+      TabEvents.saveTabToDomain(),
+      TabEvents.cleanFromTabEvents(),
+    ]);
   }
 
-  public static async onDomainChangeReplaced(
+  public static async onTabReplaced(
     addedTabId: number,
     removedTabId: number,
   ): Promise<void> {
+    cadLog(
+      {
+        msg: 'TabEvents.onTabReplaced: Tab was replaced.  Replace old tabToDomain with the new one',
+        x: {
+          removedTabId,
+          mainDomain: TabEvents.tabToDomain[removedTabId],
+          addedTabId,
+        },
+      },
+      getSetting(StoreUser.store.getState(), SettingID.DEBUG_MODE) as boolean,
+    );
+
     // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
     delete TabEvents.tabToDomain[removedTabId];
 
@@ -244,13 +240,13 @@ export default class TabEvents extends StoreUser {
     await TabEvents.saveTabToDomain();
   }
 
-  public static cleanFromTabEvents = async () => {
+  public static async cleanFromTabEvents() {
     if (!getSetting(StoreUser.store.getState(), SettingID.ACTIVE_MODE)) {
       return;
     }
 
     await AlarmEvents.scheduleActiveModeCleanup();
-  };
+  }
 
   protected static tabToDomain: { [key: number]: string } = {};
 }

@@ -12,9 +12,17 @@
  */
 
 import browser from 'webextension-polyfill';
-import { extractMainDomain, getHostname } from './Libs';
+import { SettingID } from '../typings/Enums';
+import { scheduleTabActionUpdate } from './BrowserActionService';
+import CleanupMarker from './CleanupMarker';
+import {
+  cadLog,
+  createPartialTabInfo,
+  extractMainDomain,
+  getHostname,
+  getSetting,
+} from './Libs';
 import StoreUser from './StoreUser';
-import TabEvents from './TabEvents';
 
 export type CookieChangeInfo = {
   removed: boolean;
@@ -24,6 +32,11 @@ export type CookieChangeInfo = {
 
 export default class CookieEvents extends StoreUser {
   public static async onCookieChanged(changeInfo: CookieChangeInfo) {
+    const debug = getSetting(
+      StoreUser.store.getState(),
+      SettingID.DEBUG_MODE,
+    ) as boolean;
+
     // Truncate cookie value (purely for debug)
     changeInfo.cookie.value = '***';
     // Get the current active tab(s)
@@ -36,16 +49,27 @@ export default class CookieEvents extends StoreUser {
         // Tabs.id with tabs.TAB_ID_NONE do not host content tabs
         // Tabs.url is always present as we already have the 'tabs' permission.
         if (!tab.id || !tab.url) return;
+        const tabId = tab.id;
+
         if (
           extractMainDomain(getHostname(tab.url)) ===
           extractMainDomain(changeInfo.cookie.domain)
         ) {
-          // Force Tab Update function
-          await TabEvents.onTabUpdate(
-            tab.id,
-            { cookieChanged: changeInfo },
-            tab,
+          const partialTabInfo = createPartialTabInfo(tab);
+
+          cadLog(
+            {
+              msg: 'TabEvents.onTabUpdate: cleanup marker check started and tab action update queued.',
+              x: { tabId, changeInfo, partialTabInfo },
+            },
+            debug,
           );
+
+          // Force Tab Update function
+          await Promise.all([
+            CleanupMarker.register(tab),
+            scheduleTabActionUpdate(tabId, StoreUser.store.getState),
+          ]);
         }
       }),
     );

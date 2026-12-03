@@ -38,6 +38,11 @@ export default class CleanupMarker extends StoreUser {
     if (!tab.url || !isAWebpage(tab.url) || tab.url.startsWith('file:')) {
       return;
     }
+
+    if (tab.incognito) {
+      return;
+    }
+
     const tabUrl = tab.url;
 
     const settings = selectSettingValues(
