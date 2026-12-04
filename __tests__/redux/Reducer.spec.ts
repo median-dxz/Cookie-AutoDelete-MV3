@@ -11,6 +11,8 @@
  * SOFTWARE.
  */
 
+import { configureStore } from '@reduxjs/toolkit';
+
 import { ActivityLog } from '../../src/typings/Cleanup';
 import {
   BrowserName,
@@ -26,6 +28,10 @@ import activityLog, {
   clearActivities,
 } from '../../src/redux/ActivityLogSlice';
 import cache from '../../src/redux/CacheSlice';
+import cleanupTargets, {
+  addCleanupTarget,
+  removeCleanupTarget,
+} from '../../src/redux/CleanupTargetsSlice';
 import cookieDeletedCounterReducers, {
   incrementCookieDeletedCounter,
   resetCookieDeletedCounter,
@@ -58,6 +64,49 @@ const mockExpression: Expression = {
 };
 
 describe('Reducer', () => {
+  describe('cleanupTargets', () => {
+    const target = {
+      origin: 'https://example.com:8443',
+      cookieStoreId: 'firefox-default',
+    };
+    const otherStore = { ...target, cookieStoreId: 'firefox-container-1' };
+    const otherPort = { ...target, origin: 'https://example.com:9443' };
+
+    it('deduplicates by origin and cookie store', () => {
+      const store = configureStore({ reducer: { cleanupTargets } });
+      expect(store.getState().cleanupTargets).toEqual([]);
+
+      store.dispatch(addCleanupTarget(target));
+      store.dispatch(addCleanupTarget({ ...target }));
+      store.dispatch(addCleanupTarget(undefined));
+      expect(store.getState().cleanupTargets).toEqual([target]);
+
+      store.dispatch(addCleanupTarget(otherStore));
+      store.dispatch(addCleanupTarget(otherPort));
+      expect(store.getState().cleanupTargets).toEqual([
+        target,
+        otherStore,
+        otherPort,
+      ]);
+    });
+
+    it('removes only the matching target and preserves state on retry', () => {
+      const store = configureStore({
+        reducer: { cleanupTargets },
+        preloadedState: { cleanupTargets: [target, otherStore, otherPort] },
+      });
+      store.dispatch(removeCleanupTarget({ ...target }));
+      const remaining = store.getState().cleanupTargets;
+      expect(remaining).toEqual([otherStore, otherPort]);
+
+      store.dispatch(removeCleanupTarget({ ...target }));
+      expect(store.getState().cleanupTargets).toBe(remaining);
+
+      store.dispatch(resetAll());
+      expect(store.getState().cleanupTargets).toEqual([]);
+    });
+  });
+
   describe('activityLog', () => {
     const log1: ActivityLog = {
       id: 'log1',

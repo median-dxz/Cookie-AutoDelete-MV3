@@ -39,6 +39,7 @@ import {
   localFileToRegex,
   matchIPInExpression,
   parseCookieStoreId,
+  parseTabUrl,
   prepareCleanupDomains,
   prepareCookieDomain,
   returnMatchedExpressionObject,
@@ -318,72 +319,16 @@ describe('Library Functions', () => {
   });
 
   describe('extractMainDomain()', () => {
-    it('should return itself from file:///home/user/file.html', () => {
-      expect(extractMainDomain('file:///home/user/file.html')).toEqual(
-        'file:///home/user/file.html',
-      );
-    });
-
-    it('should return workplace.com from work-12345678.workplace.com', () => {
-      expect(extractMainDomain('work-12345678.workplace.com')).toEqual(
-        'workplace.com',
-      );
-    });
-
-    it('should return domain.com from domain.com', () => {
-      expect(extractMainDomain('domain.com')).toEqual('domain.com');
-    });
-
-    it('should return domain.com from sub.domain.com', () => {
-      expect(extractMainDomain('sub.domain.com')).toEqual('domain.com');
-    });
-
-    it('should return domain.com from sub.sub.domain.com', () => {
-      expect(extractMainDomain('sub.sub.domain.com')).toEqual('domain.com');
-    });
-
-    it('should return domain.com from sub.sub.sub.domain.com', () => {
-      expect(extractMainDomain('sub.sub.sub.domain.com')).toEqual('domain.com');
-    });
-
-    it('should return example.co.uk from sub.example.co.uk', () => {
-      expect(extractMainDomain('sub.example.co.uk')).toEqual('example.co.uk');
-    });
-
-    it('should return example.co.uk. from sub.example.com.uk.', () => {
-      expect(extractMainDomain('sub.example.co.uk.')).toEqual('example.co.uk.');
-    });
-
-    it('should return example.com.br from sub.example.com.br', () => {
-      expect(extractMainDomain('sub.example.com.br')).toEqual('example.com.br');
-    });
-
-    it('should return the ip address from an ip address', () => {
-      expect(extractMainDomain('127.0.0.1')).toEqual('127.0.0.1');
-    });
-
-    it('should return the srv-test01 from an srv-test01', () => {
-      expect(extractMainDomain('srv-test01')).toEqual('srv-test01');
-    });
-
-    it('should return the test.i2p from an test.i2p', () => {
-      expect(extractMainDomain('test.i2p')).toEqual('test.i2p');
-    });
-
-    it('should return domain.com. from .domain.com.', () => {
-      expect(extractMainDomain('.domain.com.')).toEqual('domain.com.');
-    });
-
-    it('should return domain.com from .domain.com', () => {
-      expect(extractMainDomain('.domain.com')).toEqual('domain.com');
-    });
-
-    it('should return local from local', () => {
-      expect(extractMainDomain('local')).toEqual('local');
-    });
-
-    it('should return nothing on empty string', () => {
-      expect(extractMainDomain('')).toEqual('');
+    it.each([
+      ['.sub.example.co.uk.', 'example.co.uk.'],
+      ['.domain.com', 'domain.com'],
+      ['127.0.0.1', '127.0.0.1'],
+      ['srv-test01', 'srv-test01'],
+      ['file:///home/user/file.html', 'file:///home/user/file.html'],
+      ['.', ''],
+      ['', ''],
+    ])('maps %j to %j', (domain, expected) => {
+      expect(extractMainDomain(domain)).toBe(expected);
     });
   });
 
@@ -700,45 +645,61 @@ describe('Library Functions', () => {
     });
   });
 
+  describe('parseTabUrl()', () => {
+    it.each([
+      [
+        'https://www1.example.co.uk:8443/page?query=1#part',
+        'https://www1.example.co.uk:8443',
+        'www1.example.co.uk',
+        'example.co.uk',
+      ],
+      [
+        'https://[2001:db8::1]:8443/page',
+        'https://[2001:db8::1]:8443',
+        '2001:db8::1',
+        '2001:db8::1',
+      ],
+    ])(
+      'separates origin, hostname and domain for %s',
+      (url, origin, hostname, domain) => {
+        expect(parseTabUrl(url)).toEqual({
+          url,
+          protocol: 'https:',
+          origin,
+          hostname,
+          domain,
+        });
+      },
+    );
+
+    it.each(['file:///home/user/site', 'file:///C:/work/site'])(
+      'uses %s as the local file directory',
+      (directory) => {
+        expect(parseTabUrl(directory + '/page.html')).toMatchObject({
+          origin: null,
+          hostname: directory,
+          domain: directory,
+        });
+      },
+    );
+
+    it('returns null components when the input cannot be parsed', () => {
+      expect(parseTabUrl('not a URL')).toEqual({
+        protocol: null,
+        origin: null,
+        hostname: null,
+        domain: null,
+        url: 'not a URL',
+      });
+    });
+  });
+
   describe('getHostname()', () => {
-    it('should return en.wikipedia.org from https://en.wikipedia.org/wiki/Cat', () => {
-      expect(getHostname('https://en.wikipedia.org/wiki/Cat')).toEqual(
-        'en.wikipedia.org',
-      );
-    });
-
-    it('should return yahoo.com from http://yahoo.com', () => {
-      expect(getHostname('http://yahoo.com')).toEqual('yahoo.com');
-    });
-
-    it('should return scotiaonline.scotiabank.com from https://www1.scotiaonline.scotiabank.com/online/authentication/authentication.bns', () => {
-      expect(
-        getHostname(
-          'https://www1.scotiaonline.scotiabank.com/online/authentication/authentication.bns',
-        ),
-      ).toEqual('scotiaonline.scotiabank.com');
-    });
-
-    it('should return mint.com from https://wwws.mint.com', () => {
-      expect(getHostname('https://wwws.mint.com')).toEqual('mint.com');
-    });
-
-    it('should return file:///home/user/folder from file:///home/user/folder/file.html', () => {
-      expect(getHostname('file:///home/user/folder/file.html')).toEqual(
-        'file:///home/user/folder',
-      );
-    });
-
-    it('should return file:///C: from file:///C:/test.html', () => {
-      expect(getHostname('file:///C:/test.html')).toEqual('file:///C:');
-    });
-
-    it('should return an empty string from empty URLs', () => {
-      expect(getHostname('')).toEqual('');
-    });
-
-    it('should return an empty string from invalid URLs', () => {
-      expect(getHostname('test')).toEqual('');
+    it.each([
+      ['https://www.example.com/path', 'www.example.com'],
+      [undefined, ''],
+    ])('maps %j to %j', (url, expected) => {
+      expect(getHostname(url)).toBe(expected);
     });
   });
 

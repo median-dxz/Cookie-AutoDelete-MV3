@@ -25,6 +25,7 @@ import { alias, createWrapStore } from 'webext-redux';
 import type { ActivityLog } from '../typings/Cleanup';
 import type {
   CacheMap,
+  CleanupTarget,
   MapToSettingObject,
   StoreIdToExpressionList,
 } from '../typings/Global';
@@ -38,6 +39,7 @@ import {
   updateExpression,
 } from './BackgroundActions';
 import cache from './CacheSlice';
+import cleanupTargets from './CleanupTargetsSlice';
 import cookieDeletedCounterReducers from './CookieDeletedCounterSlices';
 import lists from './ListsSlice';
 import settings from './SettingsSlice';
@@ -78,6 +80,7 @@ export const configureWrapStore = (state: State) => {
     reducer: {
       activityLog,
       cache,
+      cleanupTargets,
       ...cookieDeletedCounterReducers,
       lists,
       settings,
@@ -95,6 +98,7 @@ export type State = Readonly<{
   lists: StoreIdToExpressionList;
   cookieDeletedCounterTotal: number;
   cookieDeletedCounterSession: number;
+  cleanupTargets: CleanupTarget[];
   settings: MapToSettingObject;
   activityLog: ReadonlyArray<ActivityLog>;
   cache: CacheMap;

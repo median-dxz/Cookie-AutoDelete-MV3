@@ -293,9 +293,13 @@ browser.runtime.onInstalled.addListener(
   }),
 );
 
-// Update Settings
+// Collect open cleanup targets and update settings.
 browser.runtime.onInstalled.addListener(
   StoreUser.withStoreReady((store) => async (details) => {
+    if (details.reason === 'install' || details.reason === 'update') {
+      await TabEvents.collectOpenCleanupTargets();
+    }
+    
     await checkIfProtected(store.getState());
     switch (details.reason) {
       case 'install':

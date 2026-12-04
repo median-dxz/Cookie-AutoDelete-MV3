@@ -2440,14 +2440,20 @@ describe('CleanupService', () => {
   });
 
   describe('prepareCookie()', () => {
-    it('should call all three relevant functions by default', () => {
-      prepareCookie(mockCookie);
-      expect(spyLib.prepareCookieDomain).toHaveBeenCalledTimes(1);
-      expect(spyLib.getHostname).toHaveBeenCalledTimes(1);
-      expect(spyLib.extractMainDomain).toHaveBeenCalledTimes(1);
+    it('keeps the full hostname and derives the registrable domain', () => {
+      const result = prepareCookie({
+        ...mockCookie,
+        domain: '.www.test.com',
+        hostOnly: false,
+      });
+      expect(result).toMatchObject({
+        preparedCookieDomain: 'https://www.test.com/',
+        hostname: 'www.test.com',
+        mainDomain: 'test.com',
+      });
     });
 
-    it('should only call one function for all three properties if it is a local file', () => {
+    it('uses a local file URL for all three domain fields', () => {
       const mockFileCookie = {
         ...mockCookie,
         domain: '',
@@ -2455,9 +2461,6 @@ describe('CleanupService', () => {
       };
 
       const result = prepareCookie(mockFileCookie);
-      expect(spyLib.prepareCookieDomain).toHaveBeenCalledTimes(1);
-      expect(spyLib.getHostname).not.toHaveBeenCalled();
-      expect(spyLib.extractMainDomain).not.toHaveBeenCalled();
 
       expect(result.preparedCookieDomain).toBe('file:///folder/file.html');
       expect(result.hostname).toBe('file:///folder/file.html');

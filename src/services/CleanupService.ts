@@ -11,24 +11,27 @@
  * SOFTWARE.
  */
 
+import browser from 'webextension-polyfill';
 import type {
-  CookiePropertiesCleanup,
-  CleanupPropertiesInternal,
-  CleanReasonObject,
   ActivityLog,
+  CleanReasonObject,
   CleanupProperties,
+  CleanupPropertiesInternal,
+  CookiePropertiesCleanup,
 } from '../typings/Cleanup';
 import {
-  SettingID,
+  BrowserName,
   ListType,
-  SiteDataType,
   OpenTabStatus,
   ReasonClean,
   ReasonKeep,
-  BrowserName,
+  SettingID,
+  SiteDataType,
 } from '../typings/Enums';
-import browser from 'webextension-polyfill';
 
+import { createAsyncThunk } from '@reduxjs/toolkit';
+import type { State } from '../redux/Store';
+import { browserDetect } from '../utils/BrowserDetect';
 import {
   CADCOOKIENAME,
   cadLog,
@@ -39,6 +42,7 @@ import {
   isChrome,
   isFirefox,
   isFirefoxNotAndroid,
+  parseTabUrl,
   prepareCleanupDomains,
   prepareCookieDomain,
   returnMatchedExpressionObject,
@@ -51,9 +55,6 @@ import {
   trimDot,
   undefinedIsTrue,
 } from './Libs';
-import type { State } from '../redux/Store';
-import { browserDetect } from '../utils/BrowserDetect';
-import { createAsyncThunk } from '@reduxjs/toolkit';
 
 /** Prepare a cookie for deletion */
 export const prepareCookie = (
@@ -897,7 +898,7 @@ export const returnContainersOfOpenTabDomains = async (
       if (!openTabs[cookieStoreId]) {
         openTabs[cookieStoreId] = new Set<string>();
       }
-      openTabs[cookieStoreId].add(extractMainDomain(getHostname(tab.url)));
+      openTabs[cookieStoreId].add(parseTabUrl(tab.url).domain ?? '');
     }
   }
   const openTabsArray: { [k: string]: string[] } = {};

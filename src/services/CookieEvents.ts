@@ -19,8 +19,8 @@ import {
   cadLog,
   createPartialTabInfo,
   extractMainDomain,
-  getHostname,
   getSetting,
+  parseTabUrl,
 } from './Libs';
 import StoreUser from './StoreUser';
 
@@ -52,7 +52,7 @@ export default class CookieEvents extends StoreUser {
         const tabId = tab.id;
 
         if (
-          extractMainDomain(getHostname(tab.url)) ===
+          parseTabUrl(tab.url).domain ===
           extractMainDomain(changeInfo.cookie.domain)
         ) {
           const partialTabInfo = createPartialTabInfo(tab);

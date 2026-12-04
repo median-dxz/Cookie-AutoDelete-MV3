@@ -12,21 +12,30 @@
  */
 
 import browser from 'webextension-polyfill';
+import {
+  addCleanupTarget,
+  makeCleanupTarget,
+} from '../redux/CleanupTargetsSlice';
 import { SettingID } from '../typings/Enums';
 import AlarmEvents from './AlarmEvents';
 import { scheduleTabActionUpdate } from './BrowserActionService';
 import CleanupMarker from './CleanupMarker';
-import {
-  cadLog,
-  createPartialTabInfo,
-  extractMainDomain,
-  getHostname,
-  getSetting,
-} from './Libs';
+import { cadLog, createPartialTabInfo, getSetting, parseTabUrl } from './Libs';
 import StoreUser from './StoreUser';
 
 export default class TabEvents extends StoreUser {
   private static readonly TAB_TO_DOMAIN_STORAGE_KEY = 'tabToDomain';
+
+  public static async collectOpenCleanupTargets(): Promise<void> {
+    const tabs = await browser.tabs.query({ windowType: 'normal' });
+    for (const tab of tabs) {
+      TabEvents.collectCleanupTarget(tab);
+    }
+  }
+
+  private static collectCleanupTarget(tab: Partial<browser.Tabs.Tab>): void {
+    StoreUser.store.dispatch(addCleanupTarget(makeCleanupTarget(tab)));
+  }
 
   public static restoreTabToDomain = async (): Promise<void> => {
     const stored = await browser.storage.session.get(
@@ -43,7 +52,7 @@ export default class TabEvents extends StoreUser {
     TabEvents.tabToDomain = {};
     for (const tab of tabs) {
       if (tab.id !== undefined) {
-        TabEvents.tabToDomain[tab.id] = extractMainDomain(getHostname(tab.url));
+        TabEvents.tabToDomain[tab.id] = parseTabUrl(tab.url).domain ?? '';
       }
     }
     await TabEvents.saveTabToDomain();
@@ -128,9 +137,11 @@ export default class TabEvents extends StoreUser {
     tab: Partial<browser.Tabs.Tab>,
     debug: boolean,
   ): Promise<void> {
-    const mainDomain = extractMainDomain(getHostname(tab.url));
+    const { domain: mainDomain } = parseTabUrl(tab.url);
 
-    if (TabEvents.tabToDomain[tabId] === undefined && mainDomain !== '') {
+    TabEvents.collectCleanupTarget(tab);
+
+    if (TabEvents.tabToDomain[tabId] === undefined && mainDomain !== null) {
       cadLog(
         {
           msg: 'TabEvents.onDomainChange: First mainDomain set.',
@@ -138,18 +149,19 @@ export default class TabEvents extends StoreUser {
         },
         debug,
       );
+
       TabEvents.tabToDomain[tabId] = mainDomain;
       await TabEvents.saveTabToDomain();
     } else if (
       TabEvents.tabToDomain[tabId] !== mainDomain &&
-      (mainDomain !== '' ||
+      (mainDomain !== null ||
         tab.url === 'about:blank' ||
         tab.url === 'about:home' ||
         tab.url === 'about:newtab' ||
         tab.url === 'chrome://newtab/')
     ) {
       const oldMainDomain = TabEvents.tabToDomain[tabId];
-      TabEvents.tabToDomain[tabId] = mainDomain;
+      TabEvents.tabToDomain[tabId] = mainDomain ?? '';
       await TabEvents.saveTabToDomain();
 
       if (
@@ -236,7 +248,10 @@ export default class TabEvents extends StoreUser {
     delete TabEvents.tabToDomain[removedTabId];
 
     const tab = await browser.tabs.get(addedTabId);
-    TabEvents.tabToDomain[addedTabId] = extractMainDomain(getHostname(tab.url));
+    const { domain } = parseTabUrl(tab.url);
+
+    TabEvents.collectCleanupTarget(tab);
+    TabEvents.tabToDomain[addedTabId] = domain ?? '';
     await TabEvents.saveTabToDomain();
   }
 

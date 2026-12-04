@@ -17,6 +17,8 @@ import type * as browser from 'webextension-polyfill';
 
 import { configureWrapStore, State } from '../../src/redux/Store';
 import AlarmEvents from '../../src/services/AlarmEvents';
+import * as BrowserActionService from '../../src/services/BrowserActionService';
+import CookieEvents from '../../src/services/CookieEvents';
 
 import * as Lib from '../../src/services/Libs';
 import StoreUser from '../../src/services/StoreUser';
@@ -72,7 +74,7 @@ const sampleChangeInfo: browser.Tabs.OnUpdatedChangeInfoType = {
   url: 'sampleURL',
 };
 
-const sampleTab: browser.Tabs.Tab = {
+const sampleTab = {
   active: true,
   cookieStoreId: 'firefox-default',
   discarded: false,
@@ -86,7 +88,7 @@ const sampleTab: browser.Tabs.Tab = {
   pinned: false,
   url: 'https://www.example.com',
   windowId: 1,
-};
+} satisfies browser.Tabs.Tab;
 
 const onDomainChange = (
   tabId: number,
@@ -107,7 +109,6 @@ describe('TabEvents', () => {
     when(global.browser.runtime.getManifest)
       .calledWith()
       .mockReturnValue({ version: '0.12.34' } as never);
-    spyLib.getAllCookiesForDomain.mockResolvedValue([]);
     // Required so the actual cleaning functions being awaited won't run.
     when(spyAlarmEvents.scheduleActiveModeCleanup)
       .calledWith()
@@ -329,6 +330,27 @@ describe('TabEvents', () => {
     });
   });
 
+  it('requests cleanup when a site navigates to a data URL', async () => {
+    const tabToDomain = TestTabEvents.getTabToDomain();
+    TestTabEvents.setTabToDomain({ 0: 'example.com' });
+    TestStore.changeSetting(SettingID.CLEAN_DOMAIN_CHANGE, true);
+    try {
+      await onDomainChange(
+        0,
+        { status: 'complete' },
+        {
+          ...sampleTab,
+          status: 'complete',
+          url: 'data:text/html,<p>inline page</p>',
+        },
+      );
+      expect(TestTabEvents.getTabToDomain()[0]).toBe('');
+      expect(spyTabEvents.cleanFromTabEvents).toHaveBeenCalledTimes(1);
+    } finally {
+      TestTabEvents.setTabToDomain(tabToDomain);
+    }
+  });
+
   describe('onDomainChangeRemove', () => {
     // This function doesn't throw any errors when tabId does not exist, so one test covers all.
     it('should remove old mainDomain from closed tabId', async () => {
@@ -348,13 +370,117 @@ describe('TabEvents', () => {
         .mockResolvedValue({
           ...sampleTab,
           id: 1,
-          url: 'https://domain.cad',
+          url: 'https://domain.cad:8443',
         } as never);
 
       await TabEvents.onTabReplaced(1, 0);
 
       expect(TestTabEvents.getTabToDomain()[0]).toBe(undefined);
       expect(TestTabEvents.getTabToDomain()[1]).toBe('domain.cad');
+      expect(store.getState().cleanupTargets).toContainEqual({
+        origin: 'https://domain.cad:8443',
+        cookieStoreId: sampleTab.cookieStoreId,
+      });
+    });
+  });
+
+  describe('cleanup target collection', () => {
+    const tab = {
+      ...sampleTab,
+      id: 12,
+      status: 'complete' as const,
+      url: 'https://example.test:8443/first',
+    };
+    const first = {
+      origin: 'https://example.test:8443',
+      cookieStoreId: tab.cookieStoreId,
+    };
+    let registryStore: ReturnType<typeof configureWrapStore>;
+
+    beforeEach(() => {
+      registryStore = configureWrapStore(initialState);
+      StoreUser.init(registryStore);
+    });
+
+    afterEach(() => {
+      StoreUser.init(store);
+    });
+
+    it('backfills open tabs without requesting cleanup and deduplicates existing targets', async () => {
+      const blobOrigin = 'https://blob.example.test';
+      when(global.browser.tabs.query)
+        .calledWith({ windowType: 'normal' })
+        .mockResolvedValue([
+          tab,
+          { ...tab, id: 13, url: first.origin + '/another' },
+          {
+            ...tab,
+            id: 14,
+            url: 'https://private.example.test',
+            incognito: true,
+          },
+          { ...tab, id: 15, url: 'ftp://example.test' },
+          { ...tab, id: 16, url: 'data:text/plain,hello' },
+          { ...tab, id: 17, url: 'blob:' + blobOrigin + '/1234' },
+        ]);
+      TestStore.changeSetting(SettingID.ACTIVE_MODE, true);
+      TestStore.changeSetting(SettingID.CLEAN_DOMAIN_CHANGE, true);
+
+      await TabEvents.collectOpenCleanupTargets();
+      const targets = registryStore.getState().cleanupTargets;
+      expect(targets).toEqual([first, { ...first, origin: blobOrigin }]);
+
+      await TabEvents.collectOpenCleanupTargets();
+      expect(registryStore.getState().cleanupTargets).toBe(targets);
+      expect(spyTabEvents.cleanFromTabEvents).not.toHaveBeenCalled();
+      expect(global.browser.cookies.set).not.toHaveBeenCalled();
+    });
+
+    it('keeps each origin through cookie deletion and tab close', async () => {
+      const second = { ...first, origin: 'https://example.test:9443' };
+      const nextTab = { ...tab, url: second.origin + '/next' };
+      const cookie: browser.Cookies.Cookie = {
+        domain: 'example.test',
+        firstPartyDomain: '',
+        hostOnly: true,
+        httpOnly: false,
+        name: 'session',
+        path: '/',
+        sameSite: 'lax',
+        secure: true,
+        session: true,
+        storeId: tab.cookieStoreId,
+        value: 'value',
+      };
+      const targets = () => registryStore.getState().cleanupTargets;
+      const refresh = jest
+        .spyOn(BrowserActionService, 'scheduleTabActionUpdate')
+        .mockResolvedValue(undefined);
+      try {
+        await TabEvents.onTabUpdated(tab.id, { status: 'complete' }, tab);
+        expect(targets()).toEqual([first]);
+
+        await TabEvents.onTabUpdated(tab.id, { status: 'complete' }, nextTab);
+        expect(targets()).toEqual([first, second]);
+
+        when(global.browser.tabs.query)
+          .calledWith({ active: true, windowType: 'normal' })
+          .mockResolvedValueOnce([nextTab]);
+        await CookieEvents.onCookieChanged({
+          removed: true,
+          cause: 'explicit',
+          cookie,
+        });
+        expect(targets()).toEqual([first, second]);
+
+        await TabEvents.onTabRemoved(tab.id, {
+          windowId: tab.windowId,
+          isWindowClosing: false,
+        });
+        expect(targets()).toEqual([first, second]);
+      } finally {
+        refresh.mockRestore();
+      }
     });
   });
 

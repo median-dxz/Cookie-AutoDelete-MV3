@@ -13,29 +13,28 @@
 
 import shortid from 'shortid';
 import browser from 'webextension-polyfill';
-import { SettingID } from '../typings/Enums';
 import { selectSettingValues } from '../redux/SettingsSlice';
-import StoreUser from './StoreUser';
+import { SettingID } from '../typings/Enums';
 import {
   CADCOOKIENAME,
   cadLog,
   createPartialTabInfo,
-  extractMainDomain,
   getAllCookiesForDomain,
-  getHostname,
   isAWebpage,
   isFirefox,
   isFirstPartyIsolate,
+  parseTabUrl,
   returnOptionalCookieAPIAttributes,
   waitUntil,
 } from './Libs';
+import StoreUser from './StoreUser';
 
 // Only tracks running registrations; completed markers live in the cookie store.
 const pendingRegistrations = new Map<string, Promise<void>>();
 
 export default class CleanupMarker extends StoreUser {
   public static async register(tab: browser.Tabs.Tab): Promise<void> {
-    if (!tab.url || !isAWebpage(tab.url) || tab.url.startsWith('file:')) {
+    if (!isAWebpage(tab.url) || tab.url.startsWith('file:')) {
       return;
     }
 
@@ -43,7 +42,7 @@ export default class CleanupMarker extends StoreUser {
       return;
     }
 
-    const tabUrl = tab.url;
+    const tabUrl = parseTabUrl(tab.url);
 
     const settings = selectSettingValues(
       StoreUser.store.getState().settings,
@@ -66,10 +65,10 @@ export default class CleanupMarker extends StoreUser {
 
     const doRegister = async () => {
       const firstPartyDomain = (await isFirstPartyIsolate())
-        ? extractMainDomain(getHostname(tabUrl))
+        ? (tabUrl.domain ?? '')
         : '';
       const scopeKey = JSON.stringify([
-        getHostname(tabUrl),
+        tabUrl.hostname,
         tab.cookieStoreId || 'default',
         firstPartyDomain,
       ]);
@@ -103,11 +102,11 @@ export default class CleanupMarker extends StoreUser {
             // without exposing a stable extension-specific path.
             path: `/${shortid.generate()}`,
             storeId: tab.cookieStoreId,
-            url: tabUrl,
+            url: tabUrl.url,
             value: CADCOOKIENAME,
           },
         );
-        await browser.cookies.set({ ...cookiesAttributes, url: tabUrl });
+        await browser.cookies.set({ ...cookiesAttributes, url: tabUrl.url });
         cadLog(
           {
             msg: 'CleanupMarker.register: Site registered for future browsing data cleanup.',
