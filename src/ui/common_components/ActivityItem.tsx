@@ -11,10 +11,7 @@ import {
   siteDataToBrowser,
   throwErrorNotification,
 } from '../../services/Libs';
-import type {
-  ActivityLog,
-  CookiePropertiesCleanup,
-} from '../../typings/Cleanup';
+import type { ActivityLog, PreparedCookie } from '../../typings/Cleanup';
 import { SettingID, SiteDataType } from '../../typings/Enums';
 import { useUIDispatch, useUISelector } from '../hooks';
 import ActivityDetailedSummary from './ActivityDetailedSummary';
@@ -27,7 +24,7 @@ export interface ActivityItemProps {
 
 /** Convert an Activity Log cookie back into Cookies API write details. */
 export const cookieToSetDetails = (
-  cookie: CookiePropertiesCleanup,
+  cookie: PreparedCookie,
   firefox: boolean,
 ): browser.Cookies.SetDetailsType => {
   const {

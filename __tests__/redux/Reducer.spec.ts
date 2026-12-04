@@ -11,6 +11,8 @@
  * SOFTWARE.
  */
 
+import { configureStore } from '@reduxjs/toolkit';
+
 import { ActivityLog } from '../../src/typings/Cleanup';
 import {
   BrowserName,
@@ -26,6 +28,10 @@ import activityLog, {
   clearActivities,
 } from '../../src/redux/ActivityLogSlice';
 import cache from '../../src/redux/CacheSlice';
+import trackedOrigins, {
+  addTrackedOrigin,
+  removeTrackedOrigin,
+} from '../../src/redux/TrackedOriginsSlice';
 import cookieDeletedCounterReducers, {
   incrementCookieDeletedCounter,
   resetCookieDeletedCounter,
@@ -58,6 +64,49 @@ const mockExpression: Expression = {
 };
 
 describe('Reducer', () => {
+  describe('trackedOrigins', () => {
+    const target = {
+      origin: 'https://example.com:8443',
+      cookieStoreId: 'firefox-default',
+    };
+    const otherStore = { ...target, cookieStoreId: 'firefox-container-1' };
+    const otherPort = { ...target, origin: 'https://example.com:9443' };
+
+    it('deduplicates by origin and cookie store', () => {
+      const store = configureStore({ reducer: { trackedOrigins } });
+      expect(store.getState().trackedOrigins).toEqual([]);
+
+      store.dispatch(addTrackedOrigin(target));
+      store.dispatch(addTrackedOrigin({ ...target }));
+      store.dispatch(addTrackedOrigin(undefined));
+      expect(store.getState().trackedOrigins).toEqual([target]);
+
+      store.dispatch(addTrackedOrigin(otherStore));
+      store.dispatch(addTrackedOrigin(otherPort));
+      expect(store.getState().trackedOrigins).toEqual([
+        target,
+        otherStore,
+        otherPort,
+      ]);
+    });
+
+    it('removes only the matching target and preserves state on retry', () => {
+      const store = configureStore({
+        reducer: { trackedOrigins },
+        preloadedState: { trackedOrigins: [target, otherStore, otherPort] },
+      });
+      store.dispatch(removeTrackedOrigin({ ...target }));
+      const remaining = store.getState().trackedOrigins;
+      expect(remaining).toEqual([otherStore, otherPort]);
+
+      store.dispatch(removeTrackedOrigin({ ...target }));
+      expect(store.getState().trackedOrigins).toBe(remaining);
+
+      store.dispatch(resetAll());
+      expect(store.getState().trackedOrigins).toEqual([]);
+    });
+  });
+
   describe('activityLog', () => {
     const log1: ActivityLog = {
       id: 'log1',

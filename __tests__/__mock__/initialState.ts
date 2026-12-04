@@ -4,6 +4,7 @@ import { initialState as initialSettings } from '../../src/redux/SettingsSlice';
 export const initialState: State = {
   activityLog: [],
   cache: {},
+  trackedOrigins: [],
   cookieDeletedCounterSession: 0,
   cookieDeletedCounterTotal: 0,
   settings: initialSettings,

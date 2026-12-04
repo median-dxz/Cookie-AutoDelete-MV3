@@ -14,7 +14,7 @@ import type * as browser from 'webextension-polyfill';
 import type {
   CleanReasonObject,
   CleanupProperties,
-  CookiePropertiesCleanup,
+  PreparedCookie,
 } from '../../src/typings/Cleanup';
 import {
   BrowserName,
@@ -183,7 +183,7 @@ const sampleState: State = {
   },
 };
 
-const mockCookie: CookiePropertiesCleanup = {
+const mockCookie: PreparedCookie = {
   domain: 'test.com',
   hostOnly: true,
   hostname: 'test.com',
@@ -200,7 +200,7 @@ const mockCookie: CookiePropertiesCleanup = {
   value: 'value',
 };
 
-const fileCookie: CookiePropertiesCleanup = {
+const fileCookie: PreparedCookie = {
   ...mockCookie,
   domain: '',
   hostname: 'file:///test/test.html',
@@ -209,7 +209,7 @@ const fileCookie: CookiePropertiesCleanup = {
   preparedCookieDomain: 'file:///test/test.html',
 };
 
-const googleCookie: CookiePropertiesCleanup = {
+const googleCookie: PreparedCookie = {
   ...mockCookie,
   domain: 'google.com',
   name: 'NID',
@@ -217,14 +217,14 @@ const googleCookie: CookiePropertiesCleanup = {
   secure: true,
 };
 
-const youtubeCookie: CookiePropertiesCleanup = {
+const youtubeCookie: PreparedCookie = {
   ...mockCookie,
   domain: 'youtube.com',
   name: 'SID',
   path: '/',
   secure: true,
 };
-const yahooCookie: CookiePropertiesCleanup = {
+const yahooCookie: PreparedCookie = {
   ...mockCookie,
   domain: 'yahoo.com',
   name: 'BID',
@@ -232,19 +232,19 @@ const yahooCookie: CookiePropertiesCleanup = {
   secure: false,
 };
 
-const openTabCookie: CookiePropertiesCleanup = {
+const openTabCookie: PreparedCookie = {
   ...mockCookie,
   domain: 'sub.domain.com',
   name: 'openTab',
 };
 
-const githubCookie: CookiePropertiesCleanup = {
+const githubCookie: PreparedCookie = {
   ...mockCookie,
   domain: 'github.com',
   name: 'greylist',
 };
 
-const personalGoogleCookie: CookiePropertiesCleanup = {
+const personalGoogleCookie: PreparedCookie = {
   ...mockCookie,
   domain: 'google.com',
   name: 'NID',
@@ -253,7 +253,7 @@ const personalGoogleCookie: CookiePropertiesCleanup = {
   storeId: 'firefox-container-1',
 };
 
-const restartCleanCookie: CookiePropertiesCleanup = {
+const restartCleanCookie: PreparedCookie = {
   ...mockCookie,
   domain: 'restart.clean',
   name: 'cleanOnRestart',
@@ -331,7 +331,7 @@ describe('CleanupService', () => {
         topLevelSite: 'https://example.com',
         hasCrossSiteAncestor: true,
       };
-      const partitionedCookie: CookiePropertiesCleanup = {
+      const partitionedCookie: PreparedCookie = {
         ...mockCookie,
         partitionKey,
         partitionDomain: 'example.com',
@@ -949,7 +949,7 @@ describe('CleanupService', () => {
       global.browser.cookies.remove.mockReset();
       global.browser.notifications.create.mockReset();
     });
-    const googleCookie2: CookiePropertiesCleanup = {
+    const googleCookie2: PreparedCookie = {
       ...googleCookie,
       name: 'SID',
     };
@@ -1499,7 +1499,7 @@ describe('CleanupService', () => {
     };
 
     it('should return true for yahoo.com', () => {
-      const cookieProperty: CookiePropertiesCleanup = {
+      const cookieProperty: PreparedCookie = {
         ...mockCookie,
         hostname: 'yahoo.com',
         mainDomain: 'yahoo.com',
@@ -2034,7 +2034,7 @@ describe('CleanupService', () => {
       });
 
       it('Case 5 (cookie name filtering): should clean if host matches expression with cookieNames but cookie name does not match', () => {
-        const cookieProperty: CookiePropertiesCleanup = {
+        const cookieProperty: PreparedCookie = {
           ...mockCookie,
           name: 'other-cookie',
           hostname: 'examplewithcookiename.com', // only allows 'in-cookie-names'
@@ -2052,7 +2052,7 @@ describe('CleanupService', () => {
       });
 
       it('Case 5 (cookie name filtering): should keep if host matches expression with cookieNames and cookie name matches', () => {
-        const cookieProperty: CookiePropertiesCleanup = {
+        const cookieProperty: PreparedCookie = {
           ...mockCookie,
           name: 'in-cookie-names',
           hostname: 'examplewithcookiename.com',
@@ -2074,7 +2074,7 @@ describe('CleanupService', () => {
         };
 
         it('should clean if partition is in greylist even if host is in whitelist', () => {
-          const cookieProperty: CookiePropertiesCleanup = {
+          const cookieProperty: PreparedCookie = {
             ...mockCookie,
             hostname: 'youtube.com', // whitelisted
             mainDomain: 'youtube.com',
@@ -2089,7 +2089,7 @@ describe('CleanupService', () => {
         });
 
         it('should clean if host is in greylist even if partition is in whitelist', () => {
-          const cookieProperty: CookiePropertiesCleanup = {
+          const cookieProperty: PreparedCookie = {
             ...mockCookie,
             hostname: 'restart.clean', // greylist
             mainDomain: 'restart.clean',
@@ -2104,7 +2104,7 @@ describe('CleanupService', () => {
         });
 
         it('should keep if both host and partition are in whitelist on startup', () => {
-          const cookieProperty: CookiePropertiesCleanup = {
+          const cookieProperty: PreparedCookie = {
             ...mockCookie,
             hostname: 'youtube.com',
             mainDomain: 'youtube.com',
@@ -2119,7 +2119,7 @@ describe('CleanupService', () => {
         });
 
         it('should clean with StartupNoMatchedExpression if partition is not matched on startup', () => {
-          const cookieProperty: CookiePropertiesCleanup = {
+          const cookieProperty: PreparedCookie = {
             ...mockCookie,
             hostname: 'youtube.com', // whitelisted
             mainDomain: 'youtube.com',
@@ -2440,14 +2440,20 @@ describe('CleanupService', () => {
   });
 
   describe('prepareCookie()', () => {
-    it('should call all three relevant functions by default', () => {
-      prepareCookie(mockCookie);
-      expect(spyLib.prepareCookieDomain).toHaveBeenCalledTimes(1);
-      expect(spyLib.getHostname).toHaveBeenCalledTimes(1);
-      expect(spyLib.extractMainDomain).toHaveBeenCalledTimes(1);
+    it('keeps the full hostname and derives the registrable domain', () => {
+      const result = prepareCookie({
+        ...mockCookie,
+        domain: '.www.test.com',
+        hostOnly: false,
+      });
+      expect(result).toMatchObject({
+        preparedCookieDomain: 'https://www.test.com/',
+        hostname: 'www.test.com',
+        mainDomain: 'test.com',
+      });
     });
 
-    it('should only call one function for all three properties if it is a local file', () => {
+    it('uses a local file URL for all three domain fields', () => {
       const mockFileCookie = {
         ...mockCookie,
         domain: '',
@@ -2455,9 +2461,6 @@ describe('CleanupService', () => {
       };
 
       const result = prepareCookie(mockFileCookie);
-      expect(spyLib.prepareCookieDomain).toHaveBeenCalledTimes(1);
-      expect(spyLib.getHostname).not.toHaveBeenCalled();
-      expect(spyLib.extractMainDomain).not.toHaveBeenCalled();
 
       expect(result.preparedCookieDomain).toBe('file:///folder/file.html');
       expect(result.hostname).toBe('file:///folder/file.html');

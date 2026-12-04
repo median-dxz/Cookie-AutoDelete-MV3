@@ -13,10 +13,15 @@
 
 import { when } from 'jest-when';
 
+import type * as browser from 'webextension-polyfill';
+
+import { configureWrapStore } from '../../src/redux/Store';
+import * as BrowserActionService from '../../src/services/BrowserActionService';
+import CleanupMarker from '../../src/services/CleanupMarker';
 import CookieEvents from '../../src/services/CookieEvents';
 import * as Lib from '../../src/services/Libs';
-import TabEvents from '../../src/services/TabEvents';
-import type * as browser from 'webextension-polyfill';
+import StoreUser from '../../src/services/StoreUser';
+import { initialState } from '../__mock__/initialState';
 
 const spyLib = global.generateSpies(Lib);
 
@@ -59,14 +64,20 @@ describe('CookieEvents', () => {
     ] as never);
 
   describe('onCookieChanged()', () => {
-    const spyTabUpdate = jest.spyOn(TabEvents, 'onTabUpdate');
+    const spyTabUpdate = jest
+      .spyOn(BrowserActionService, 'scheduleTabActionUpdate')
+      .mockResolvedValue(undefined);
+    const spyCleanupMarker = jest
+      .spyOn(CleanupMarker, 'register')
+      .mockResolvedValue(undefined);
 
     beforeAll(() => {
-      spyTabUpdate.mockResolvedValue(undefined);
+      StoreUser.init(configureWrapStore(initialState));
     });
 
     afterAll(() => {
       spyTabUpdate.mockRestore();
+      spyCleanupMarker.mockRestore();
     });
 
     it('should do nothing if cookie is not part of any active tabs', async () => {
@@ -79,16 +90,15 @@ describe('CookieEvents', () => {
     });
 
     it('should force update that active tab if the domain matches', async () => {
+      const cookie = { ...defaultCookie };
       await CookieEvents.onCookieChanged({
         removed: false,
-        cookie: defaultCookie,
+        cookie,
         cause: 'overwrite',
       });
       expect(spyTabUpdate).toHaveBeenCalledTimes(1);
-      expect(spyTabUpdate.mock.calls[0][1].cookieChanged).toHaveProperty(
-        'cookie.value',
-        '***',
-      );
+      expect(spyCleanupMarker).toHaveBeenCalledWith(defaultTab);
+      expect(cookie.value).toBe('***');
     });
 
     it('waits for every matching tab update', async () => {
@@ -96,40 +106,30 @@ describe('CookieEvents', () => {
         { ...defaultTab, id: 1 },
         { ...defaultTab, id: 2 },
       ]);
-
-      const releases: Array<() => void> = [];
-      let allStarted!: () => void;
-
-      const started = new Promise<void>((resolve) => {
-        allStarted = resolve;
-      });
-
-      spyTabUpdate.mockImplementation(
-        () =>
-          new Promise<void>((resolve) => {
-            releases.push(resolve);
-            if (releases.length === 2) allStarted();
-          }),
-      );
+      const firstUpdate = Promise.withResolvers<void>();
+      const secondUpdate = Promise.withResolvers<void>();
+      spyTabUpdate
+        .mockReturnValueOnce(firstUpdate.promise)
+        .mockReturnValueOnce(secondUpdate.promise);
 
       let finished = false;
       const update = CookieEvents.onCookieChanged({
         removed: false,
-        cookie: defaultCookie,
+        cookie: { ...defaultCookie },
         cause: 'overwrite',
       }).then(() => {
         finished = true;
       });
 
-      await started;
-      releases[0]();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(spyTabUpdate.mock.calls.map(([id]) => id)).toEqual([1, 2]);
+      firstUpdate.resolve();
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(finished).toBe(false);
-      
-      releases[1]();
+
+      secondUpdate.resolve();
       await update;
       expect(finished).toBe(true);
-      spyTabUpdate.mockResolvedValue(undefined);
     });
 
     it('should not force tab update if tab url is undefined', async () => {

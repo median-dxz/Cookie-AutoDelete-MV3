@@ -148,6 +148,28 @@ describe('ContextualIdentitiesEvents', () => {
     }
   });
 
+  it('stops waiting after 15 seconds when the store is not initialized', async () => {
+    jest.useFakeTimers();
+    try {
+      Reflect.set(StoreUser, 'store', undefined);
+      const createStoreFunction = jest.fn(() => jest.fn());
+      const callback = StoreUser.withStoreReady(createStoreFunction);
+      const pending = callback();
+      const rejection = expect(pending).rejects.toThrow(
+        'Store initialization timed out after 15 seconds',
+      );
+
+      await jest.advanceTimersByTimeAsync(14_999);
+      expect(createStoreFunction).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      await rejection;
+      expect(createStoreFunction).not.toHaveBeenCalled();
+    } finally {
+      StoreUser.init(store);
+      jest.useRealTimers();
+    }
+  });
+
   describe('onContainerCreated()', () => {
     it('should add the new container map into the cache', async () => {
       await ContextualIdentitiesEvents.onContainerCreated({

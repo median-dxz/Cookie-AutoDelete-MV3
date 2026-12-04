@@ -1,8 +1,8 @@
 import type * as browser from 'webextension-polyfill';
 import { cookieToSetDetails } from '../../src/ui/common_components/ActivityItem';
-import type { CookiePropertiesCleanup } from '../../src/typings/Cleanup';
+import type { PreparedCookie } from '../../src/typings/Cleanup';
 
-const cookie: CookiePropertiesCleanup = {
+const cookie: PreparedCookie = {
   domain: '.tracker.test',
   expirationDate: 123456789,
   firstPartyDomain: 'first-party.test',

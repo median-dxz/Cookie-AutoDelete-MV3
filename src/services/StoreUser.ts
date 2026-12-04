@@ -16,6 +16,8 @@ import type { Store } from '@reduxjs/toolkit';
 import type { configureWrapStore, State } from '../redux/Store';
 import { sleep } from './Libs';
 
+const STORE_INIT_TIMEOUT_MS = 15_000;
+
 // StoreUser is a static-only class used to hold a shared Redux store across services.
 // To minimize changes and keep the current inheritance/usage pattern, we intentionally disable this rule here.
 // Future refactoring should consider using a different pattern, such as dependency injection or a singleton service.
@@ -32,7 +34,11 @@ export default class StoreUser {
     let withStore: (...args: P) => R;
     return async (...args: P) => {
       if (!withStore) {
+        const deadline = Date.now() + STORE_INIT_TIMEOUT_MS;
         while (!StoreUser.store) {
+          if (Date.now() >= deadline) {
+            throw new Error('Store initialization timed out after 15 seconds');
+          }
           await sleep(250);
         }
         withStore = createStoreFunction(StoreUser.store);

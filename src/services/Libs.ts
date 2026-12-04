@@ -13,20 +13,21 @@
 
 import ipaddr from 'ipaddr.js';
 import shortid from 'shortid';
+import { parse } from 'tldts';
 import browser from 'webextension-polyfill';
-import type {
-  CacheMap,
-  CADLogItem,
-  Expression,
-  StoreIdToExpressionList,
-} from '../typings/Global';
+import type { State } from '../redux/Store';
 import {
   BrowserName,
   ListType,
   SettingID,
   SiteDataType,
 } from '../typings/Enums';
-import type { State } from '../redux/Store';
+import type {
+  CacheMap,
+  CADLogItem,
+  Expression,
+  StoreIdToExpressionList,
+} from '../typings/Global';
 import { browserDetect } from '../utils/BrowserDetect';
 
 /* --- CONSTANTS --- */
@@ -120,46 +121,26 @@ export const convertVersionToNumber = (version?: string): number => {
 };
 
 /**
- * Extract the main domain from sub domains
- *   - sub.sub.domain.com ==> domain.com
- * Local html directory/files will return itself
+ * Returns the registrable domain for a hostname or Cookie domain.
+ *   - sub.sub.example.co.uk ==> example.co.uk
+ *   - .example.com. ==> example.com.
  */
 export const extractMainDomain = (domain: string): string => {
-  if (domain === '') return '';
-  // return itself if it is a local html file or IP Address.
-  if (domain.startsWith('file://') || ipaddr.isValid(domain)) return domain;
+  if (!domain) return '';
+  // File paths are already used as cleanup targets and have no registrable domain.
+  if (domain.startsWith('file://')) return domain;
 
-  // https://en.wikipedia.org/wiki/Second-level_domain
-  const secondLvlDomains = [
-    'biz',
-    'com',
-    'edu',
-    'gov',
-    'ltd',
-    'mod',
-    'net',
-    'org',
-    'police',
-    'school',
-  ];
+  // Cookie domains may start with a dot; preserve a trailing DNS root dot.
+  const hasTrailingDot = domain.endsWith('.');
+  const cleaned = domain.replace(/^\.+|\.+$/g, '');
+  // An input containing only dots has no hostname.
+  if (!cleaned) return '';
 
-  // Delete a '.' if domain contains it at the end
-  const eDot = domain.endsWith('.');
-  const editedDomain = trimDot(domain);
-  const partsOfDomain = editedDomain.split('.');
-  const length = partsOfDomain.length;
-  const secondLevel = partsOfDomain[length - 2];
+  const parsed = parse(cleaned);
+  // IPs, localhost, and bare public suffixes have no registrable domain.
+  const mainDomain = parsed.domain ?? parsed.hostname ?? cleaned;
 
-  // Check for country top level domain
-  if (
-    length > 2 &&
-    (secondLevel.length === 2 ||
-      (secondLvlDomains.includes(secondLevel) &&
-        partsOfDomain[length - 1].length === 2))
-  ) {
-    return `${partsOfDomain.slice(length - 3).join('.')}${eDot ? '.' : ''}`;
-  }
-  return `${partsOfDomain.slice(length - 2).join('.')}${eDot ? '.' : ''}`;
+  return `${mainDomain}${hasTrailingDot ? '.' : ''}`;
 };
 
 /**
@@ -350,38 +331,70 @@ export const getContainerExpressionDefault = (
   return getExpression(storeId) || expDefault;
 };
 
+export interface ParsedTabUrl {
+  protocol: string | null;
+  origin: string | null;
+  hostname: string | null;
+  domain: string | null;
+  url: string;
+}
+
 /**
- * Returns the host name of the url.
- *   - https://en.wikipedia.org/wiki/Cat ==> en.wikipedia.org
+ * Parses a tab URL into its protocol, origin, hostname, and domain.
+ *   - https://en.wikipedia.org:8443/wiki/Cat
+ *     - protocol: https:, origin: https://en.wikipedia.org:8443
+ *     - hostname: en.wikipedia.org, domain: wikipedia.org
+ *   - file:///home/user/documents/file.html
+ *     - protocol: file:, origin: null
+ *     - hostname and domain: file:///home/user/documents
  *
- * Local file will return the directory of that file.
- *   - file:///home/user/documents/file.html ==> file:///home/user/documents
- *   - file:///D:/user/documents/file.html ==> file:///D:/user/documents
+ * Missing and invalid URLs have null components. Opaque origins use null.
+ * IPv6 hostnames are unbracketed. Origins retain standard URL syntax.
  */
-export const getHostname = (urlToGetHostName: string | undefined): string => {
-  if (!urlToGetHostName) {
-    return '';
+export const parseTabUrl = (inputUrl: string | undefined): ParsedTabUrl => {
+  const result: ParsedTabUrl = {
+    protocol: null,
+    origin: null,
+    hostname: null,
+    domain: null,
+    url: inputUrl ?? '',
+  };
+
+  if (!inputUrl) {
+    return result;
   }
-  if (urlToGetHostName.startsWith('file:')) {
-    // This assumes the browser supplied us with a valid local file url.
-    // E.g. file:///C:/test.html or file:///home/user/test.html
-    return urlToGetHostName.slice(0, urlToGetHostName.lastIndexOf('/'));
-  }
+
   try {
-    // Strip "www." if the URL starts with it.
-    const hostname = new URL(urlToGetHostName).hostname.replace(
-      /^www[a-z0-9]?\./,
-      '',
-    );
-    // Remove enclosing [ ] from IPv6 for ipaddr parsing
-    if (hostname.startsWith('[') && hostname.endsWith(']')) {
-      return hostname.slice(1, -1);
+    const url = new URL(inputUrl);
+
+    // File URLs use the parent directory as their hostname and domain; they have no origin here.
+    if (url.protocol === 'file:') {
+      const fileDir = inputUrl.slice(0, inputUrl.lastIndexOf('/'));
+      return {
+        ...result,
+        protocol: 'file:',
+        hostname: fileDir,
+        domain: fileDir,
+      };
     }
-    return hostname;
-  } catch (err) {
-    return '';
+
+    const hostname = url.hostname.startsWith('[')
+      ? url.hostname.slice(1, -1)
+      : url.hostname;
+    return {
+      url: inputUrl,
+      protocol: url.protocol,
+      origin: url.origin === 'null' ? null : url.origin,
+      hostname,
+      domain: extractMainDomain(hostname),
+    };
+  } catch {
+    return result;
   }
 };
+
+export const getHostname = (inputUrl: string | undefined): string =>
+  parseTabUrl(inputUrl).hostname ?? '';
 
 /**
  * Returns all matched Expressions from a single list.
@@ -518,11 +531,11 @@ export const isAnIP = (url: string | undefined): boolean => {
 /**
  * Returns true if it is a webpage or a local file
  */
-export const isAWebpage = (URL: string | undefined): boolean => {
+export const isAWebpage = (URL: string | undefined): URL is string => {
   if (!URL) {
     return false;
   }
-  return !!(URL.match(/^http:/) || URL.match(/^https:/) || URL.match(/^file:/));
+  return /^(https?|file):/.test(URL);
 };
 
 /**
@@ -826,6 +839,21 @@ export const showNotification = (
  */
 export const siteDataToBrowser = (siteData: SiteDataType): string =>
   `${siteData[0].toLowerCase()}${siteData.slice(1)}`;
+
+/**
+ * Data types to pass to browser.browsingData.remove for a Site Data type.
+ * Chromium keeps Cache Storage under its own data type, which has no setting
+ * here, so it is cleaned together with Cache. Firefox has no such type.
+ * @param siteData The Site Data being cleaned.
+ * @param chromium Whether the browser is Chromium based.
+ */
+export const siteDataRemovalTypes = (
+  siteData: SiteDataType,
+  chromium: boolean,
+): Record<string, boolean> => ({
+  [siteDataToBrowser(siteData)]: true,
+  ...(chromium && siteData === SiteDataType.CACHE && { cacheStorage: true }),
+});
 
 /**
  * Sleep execution for ms.

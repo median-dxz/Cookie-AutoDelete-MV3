@@ -293,9 +293,13 @@ browser.runtime.onInstalled.addListener(
   }),
 );
 
-// Update Settings
+// Collect open cleanup targets and update settings.
 browser.runtime.onInstalled.addListener(
   StoreUser.withStoreReady((store) => async (details) => {
+    if (details.reason === 'install' || details.reason === 'update') {
+      await TabEvents.collectOpenTrackedOrigins();
+    }
+    
     await checkIfProtected(store.getState());
     switch (details.reason) {
       case 'install':
@@ -399,22 +403,13 @@ browser.contextMenus.onClicked.addListener(
 browser.cookies.onChanged.addListener(onCookiePopupUpdates);
 
 browser.tabs.onUpdated.addListener(
-  StoreUser.withStoreReady(() => TabEvents.onDomainChange),
-);
-browser.tabs.onUpdated.addListener(
-  StoreUser.withStoreReady(() => TabEvents.onTabDiscarded),
-);
-browser.tabs.onUpdated.addListener(
-  StoreUser.withStoreReady(() => TabEvents.onTabUpdate),
+  StoreUser.withStoreReady(() => TabEvents.onTabUpdated),
 );
 browser.tabs.onRemoved.addListener(
-  StoreUser.withStoreReady(() => TabEvents.onDomainChangeRemove),
-);
-browser.tabs.onRemoved.addListener(
-  StoreUser.withStoreReady(() => TabEvents.cleanFromTabEvents),
+  StoreUser.withStoreReady(() => TabEvents.onTabRemoved),
 );
 browser.tabs.onReplaced.addListener(
-  StoreUser.withStoreReady(() => TabEvents.onDomainChangeReplaced),
+  StoreUser.withStoreReady(() => TabEvents.onTabReplaced),
 );
 
 // This should update the cookie badge count when cookies are changed.

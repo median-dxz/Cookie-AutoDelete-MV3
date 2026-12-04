@@ -11,24 +11,27 @@
  * SOFTWARE.
  */
 
+import browser from 'webextension-polyfill';
 import type {
-  CookiePropertiesCleanup,
-  CleanupPropertiesInternal,
-  CleanReasonObject,
   ActivityLog,
+  CleanReasonObject,
   CleanupProperties,
+  CleanupPropertiesInternal,
+  PreparedCookie,
 } from '../typings/Cleanup';
 import {
-  SettingID,
+  BrowserName,
   ListType,
-  SiteDataType,
   OpenTabStatus,
   ReasonClean,
   ReasonKeep,
-  BrowserName,
+  SettingID,
+  SiteDataType,
 } from '../typings/Enums';
-import browser from 'webextension-polyfill';
 
+import { createAsyncThunk } from '@reduxjs/toolkit';
+import type { State } from '../redux/Store';
+import { browserDetect } from '../utils/BrowserDetect';
 import {
   CADCOOKIENAME,
   cadLog,
@@ -39,11 +42,13 @@ import {
   isChrome,
   isFirefox,
   isFirefoxNotAndroid,
+  parseTabUrl,
   prepareCleanupDomains,
   prepareCookieDomain,
   returnMatchedExpressionObject,
   returnOptionalCookieAPIAttributes,
   showNotification,
+  siteDataRemovalTypes,
   siteDataToBrowser,
   SITEDATATYPES,
   sleep,
@@ -51,16 +56,13 @@ import {
   trimDot,
   undefinedIsTrue,
 } from './Libs';
-import type { State } from '../redux/Store';
-import { browserDetect } from '../utils/BrowserDetect';
-import { createAsyncThunk } from '@reduxjs/toolkit';
 
 /** Prepare a cookie for deletion */
 export const prepareCookie = (
   cookie: browser.Cookies.Cookie,
   debug = false,
-): CookiePropertiesCleanup => {
-  const cookieProperties: CookiePropertiesCleanup = {
+): PreparedCookie => {
+  const cookieProperties: PreparedCookie = {
     ...cookie,
     hostname: '',
     mainDomain: '',
@@ -99,7 +101,7 @@ export const prepareCookie = (
 /** Returns an object representing the cookie with internal flags */
 export const isSafeToClean = (
   state: State,
-  cookieProperties: CookiePropertiesCleanup,
+  cookieProperties: PreparedCookie,
   cleanupProperties: CleanupPropertiesInternal,
 ): CleanReasonObject => {
   const debug = getSetting(state, SettingID.DEBUG_MODE) as boolean;
@@ -592,6 +594,25 @@ export const clearSiteDataForThisDomain = createAsyncThunk(
           browser.i18n.getMessage(`${siteDataToBrowser(sd)}Text`),
         );
       }
+      // Chromium keeps File System data under its own data type, which the
+      // list above does not cover.
+      if (isChrome(state.cache)) {
+        // Neither `origins` nor this data type exist in the polyfill typings.
+        const removalOptions: Record<string, string[]> = { origins: domains };
+        const chromiumOnly: Record<string, boolean> = { fileSystems: true };
+        try {
+          await browser.browsingData.remove(removalOptions, chromiumOnly);
+        } catch (e: unknown) {
+          cadLog(
+            {
+              msg: 'CleanupService.clearSiteDataForThisDomain:  browser.browsingData.remove of fileSystems returned an error:',
+              type: 'error',
+              x: e,
+            },
+            debug,
+          );
+        }
+      }
       // To consolidate the notification shown, we do it out here.
       showNotification(
         {
@@ -615,6 +636,27 @@ export const clearSiteDataForThisDomain = createAsyncThunk(
       );
     }
     return true;
+  },
+);
+
+/**
+ * Cleanup of everything for a domain: cookies, browsing data, and the tab's
+ * local/session storage. Cookies go first, and each step runs regardless of
+ * whether the others succeed.
+ */
+export const clearAllForThisDomain = createAsyncThunk(
+  'service/cleanup/clearAllForThisDomain',
+  async (
+    payload: { tab: browser.Tabs.Tab; hostname: string },
+    { dispatch },
+  ) => {
+    const { tab, hostname } = payload;
+    const results = [
+      await dispatch(clearCookiesForThisDomain(tab)),
+      await dispatch(clearSiteDataForThisDomain({ siteData: 'All', hostname })),
+      await dispatch(clearLocalStorageForThisDomain(tab)),
+    ];
+    return results.some((r) => r.payload === true);
   },
 );
 
@@ -649,9 +691,7 @@ export const removeSiteData = async (
       {
         [listName]: domains,
       },
-      {
-        [sd]: true,
-      },
+      siteDataRemovalTypes(siteData, listName === 'origins'),
     );
     showNotification(
       {
@@ -897,7 +937,7 @@ export const returnContainersOfOpenTabDomains = async (
       if (!openTabs[cookieStoreId]) {
         openTabs[cookieStoreId] = new Set<string>();
       }
-      openTabs[cookieStoreId].add(extractMainDomain(getHostname(tab.url)));
+      openTabs[cookieStoreId].add(parseTabUrl(tab.url).domain ?? '');
     }
   }
   const openTabsArray: { [k: string]: string[] } = {};

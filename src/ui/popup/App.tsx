@@ -13,28 +13,27 @@
 import { Component } from 'react';
 import { connect } from 'react-redux';
 import browser from 'webextension-polyfill';
+import { updateSetting } from '../../redux/SettingsSlice';
+import type { Dispatch, State } from '../../redux/Store';
+import { addExpressionUI, cookieCleanupUI } from '../../redux/UIActions';
 import {
   CADCOOKIENAME,
-  extractMainDomain,
   getAllCookiesForDomain,
-  getHostname,
   getSetting,
   isAnIP,
   isChrome,
   localFileToRegex,
   parseCookieStoreId,
+  parseTabUrl,
 } from '../../services/Libs';
+import type { CleanupProperties } from '../../typings/Cleanup';
 import { FilterOptions, ListType, SettingID } from '../../typings/Enums';
+import type { CookieCountMsg, Expression, Setting } from '../../typings/Global';
 import ActivityTable from '../common_components/ActivityTable';
 import IconButton from '../common_components/IconButton';
 import CleanCollapseGroup from './components/CleanCollapseGroup';
 import FilteredExpression from './components/FilteredExpression';
 import { animateFlash } from './popupLib';
-import type { CleanupProperties } from '../../typings/Cleanup';
-import type { Setting, Expression, CookieCountMsg } from '../../typings/Global';
-import type { Dispatch, State } from '../../redux/Store';
-import { updateSetting } from '../../redux/SettingsSlice';
-import { addExpressionUI, cookieCleanupUI } from '../../redux/UIActions';
 
 interface DispatchProps {
   onUpdateSetting: (newSetting: Setting) => void;
@@ -122,13 +121,17 @@ class App extends Component<PopupAppComponentProps, InitialState> {
       state,
     } = this.props;
     const { cache, settings } = state;
-    const hostname = getHostname(tab.url);
-    const mainDomain = extractMainDomain(hostname);
+    const { domain, hostname } = parseTabUrl(tab.url);
+    const mainDomain = domain ?? '';
     const addableHostnames = [
       hostname === mainDomain ? undefined : `*.${mainDomain}`,
       hostname,
     ].filter(Boolean) as string[];
-    if (hostname !== '' && !isAnIP(tab.url) && !hostname.startsWith('file:')) {
+    if (
+      hostname !== null &&
+      !isAnIP(tab.url) &&
+      !hostname.startsWith('file:')
+    ) {
       addableHostnames.push(`*.${hostname}`);
     }
 
@@ -375,7 +378,7 @@ class App extends Component<PopupAppComponentProps, InitialState> {
         ))}
 
         <div className="row mt-2 mx-0">
-          <FilteredExpression url={hostname} storeId={storeId} />
+          <FilteredExpression url={hostname ?? ''} storeId={storeId} />
         </div>
         <div className="row mt-2 mx-0">
           <ActivityTable
