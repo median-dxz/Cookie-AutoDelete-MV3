@@ -28,10 +28,10 @@ import activityLog, {
   clearActivities,
 } from '../../src/redux/ActivityLogSlice';
 import cache from '../../src/redux/CacheSlice';
-import cleanupTargets, {
-  addCleanupTarget,
-  removeCleanupTarget,
-} from '../../src/redux/CleanupTargetsSlice';
+import trackedOrigins, {
+  addTrackedOrigin,
+  removeTrackedOrigin,
+} from '../../src/redux/TrackedOriginsSlice';
 import cookieDeletedCounterReducers, {
   incrementCookieDeletedCounter,
   resetCookieDeletedCounter,
@@ -64,7 +64,7 @@ const mockExpression: Expression = {
 };
 
 describe('Reducer', () => {
-  describe('cleanupTargets', () => {
+  describe('trackedOrigins', () => {
     const target = {
       origin: 'https://example.com:8443',
       cookieStoreId: 'firefox-default',
@@ -73,17 +73,17 @@ describe('Reducer', () => {
     const otherPort = { ...target, origin: 'https://example.com:9443' };
 
     it('deduplicates by origin and cookie store', () => {
-      const store = configureStore({ reducer: { cleanupTargets } });
-      expect(store.getState().cleanupTargets).toEqual([]);
+      const store = configureStore({ reducer: { trackedOrigins } });
+      expect(store.getState().trackedOrigins).toEqual([]);
 
-      store.dispatch(addCleanupTarget(target));
-      store.dispatch(addCleanupTarget({ ...target }));
-      store.dispatch(addCleanupTarget(undefined));
-      expect(store.getState().cleanupTargets).toEqual([target]);
+      store.dispatch(addTrackedOrigin(target));
+      store.dispatch(addTrackedOrigin({ ...target }));
+      store.dispatch(addTrackedOrigin(undefined));
+      expect(store.getState().trackedOrigins).toEqual([target]);
 
-      store.dispatch(addCleanupTarget(otherStore));
-      store.dispatch(addCleanupTarget(otherPort));
-      expect(store.getState().cleanupTargets).toEqual([
+      store.dispatch(addTrackedOrigin(otherStore));
+      store.dispatch(addTrackedOrigin(otherPort));
+      expect(store.getState().trackedOrigins).toEqual([
         target,
         otherStore,
         otherPort,
@@ -92,18 +92,18 @@ describe('Reducer', () => {
 
     it('removes only the matching target and preserves state on retry', () => {
       const store = configureStore({
-        reducer: { cleanupTargets },
-        preloadedState: { cleanupTargets: [target, otherStore, otherPort] },
+        reducer: { trackedOrigins },
+        preloadedState: { trackedOrigins: [target, otherStore, otherPort] },
       });
-      store.dispatch(removeCleanupTarget({ ...target }));
-      const remaining = store.getState().cleanupTargets;
+      store.dispatch(removeTrackedOrigin({ ...target }));
+      const remaining = store.getState().trackedOrigins;
       expect(remaining).toEqual([otherStore, otherPort]);
 
-      store.dispatch(removeCleanupTarget({ ...target }));
-      expect(store.getState().cleanupTargets).toBe(remaining);
+      store.dispatch(removeTrackedOrigin({ ...target }));
+      expect(store.getState().trackedOrigins).toBe(remaining);
 
       store.dispatch(resetAll());
-      expect(store.getState().cleanupTargets).toEqual([]);
+      expect(store.getState().trackedOrigins).toEqual([]);
     });
   });
 

@@ -48,12 +48,17 @@ export interface CleanReasonObject {
   reason: ReasonKeep | ReasonClean;
   openTabStatus: OpenTabStatus;
   expression?: Expression;
-  cookie: CookiePropertiesCleanup;
+  cookie: PreparedCookie;
 }
 
-export interface CookiePropertiesCleanup extends Cookies.Cookie {
+export interface PreparedCookie extends Cookies.Cookie {
   mainDomain: string;
   hostname: string;
   preparedCookieDomain: string;
   partitionDomain?: string;
 }
+
+export type TrackedOrigin = Readonly<{
+  origin: string;
+  cookieStoreId?: string;
+}>;

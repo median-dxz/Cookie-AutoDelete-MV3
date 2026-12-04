@@ -13,9 +13,9 @@
 
 import browser from 'webextension-polyfill';
 import {
-  addCleanupTarget,
-  makeCleanupTarget,
-} from '../redux/CleanupTargetsSlice';
+  addTrackedOrigin,
+  makeTrackedOrigin,
+} from '../redux/TrackedOriginsSlice';
 import { SettingID } from '../typings/Enums';
 import AlarmEvents from './AlarmEvents';
 import { scheduleTabActionUpdate } from './BrowserActionService';
@@ -26,15 +26,15 @@ import StoreUser from './StoreUser';
 export default class TabEvents extends StoreUser {
   private static readonly TAB_TO_DOMAIN_STORAGE_KEY = 'tabToDomain';
 
-  public static async collectOpenCleanupTargets(): Promise<void> {
+  public static async collectOpenTrackedOrigins(): Promise<void> {
     const tabs = await browser.tabs.query({ windowType: 'normal' });
     for (const tab of tabs) {
-      TabEvents.collectCleanupTarget(tab);
+      TabEvents.collectTrackedOrigin(tab);
     }
   }
 
-  private static collectCleanupTarget(tab: Partial<browser.Tabs.Tab>): void {
-    StoreUser.store.dispatch(addCleanupTarget(makeCleanupTarget(tab)));
+  private static collectTrackedOrigin(tab: Partial<browser.Tabs.Tab>): void {
+    StoreUser.store.dispatch(addTrackedOrigin(makeTrackedOrigin(tab)));
   }
 
   public static restoreTabToDomain = async (): Promise<void> => {
@@ -139,7 +139,7 @@ export default class TabEvents extends StoreUser {
   ): Promise<void> {
     const { domain: mainDomain } = parseTabUrl(tab.url);
 
-    TabEvents.collectCleanupTarget(tab);
+    TabEvents.collectTrackedOrigin(tab);
 
     if (TabEvents.tabToDomain[tabId] === undefined && mainDomain !== null) {
       cadLog(
@@ -250,7 +250,7 @@ export default class TabEvents extends StoreUser {
     const tab = await browser.tabs.get(addedTabId);
     const { domain } = parseTabUrl(tab.url);
 
-    TabEvents.collectCleanupTarget(tab);
+    TabEvents.collectTrackedOrigin(tab);
     TabEvents.tabToDomain[addedTabId] = domain ?? '';
     await TabEvents.saveTabToDomain();
   }

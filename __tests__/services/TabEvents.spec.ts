@@ -377,7 +377,7 @@ describe('TabEvents', () => {
 
       expect(TestTabEvents.getTabToDomain()[0]).toBe(undefined);
       expect(TestTabEvents.getTabToDomain()[1]).toBe('domain.cad');
-      expect(store.getState().cleanupTargets).toContainEqual({
+      expect(store.getState().trackedOrigins).toContainEqual({
         origin: 'https://domain.cad:8443',
         cookieStoreId: sampleTab.cookieStoreId,
       });
@@ -426,12 +426,12 @@ describe('TabEvents', () => {
       TestStore.changeSetting(SettingID.ACTIVE_MODE, true);
       TestStore.changeSetting(SettingID.CLEAN_DOMAIN_CHANGE, true);
 
-      await TabEvents.collectOpenCleanupTargets();
-      const targets = registryStore.getState().cleanupTargets;
+      await TabEvents.collectOpenTrackedOrigins();
+      const targets = registryStore.getState().trackedOrigins;
       expect(targets).toEqual([first, { ...first, origin: blobOrigin }]);
 
-      await TabEvents.collectOpenCleanupTargets();
-      expect(registryStore.getState().cleanupTargets).toBe(targets);
+      await TabEvents.collectOpenTrackedOrigins();
+      expect(registryStore.getState().trackedOrigins).toBe(targets);
       expect(spyTabEvents.cleanFromTabEvents).not.toHaveBeenCalled();
       expect(global.browser.cookies.set).not.toHaveBeenCalled();
     });
@@ -452,7 +452,7 @@ describe('TabEvents', () => {
         storeId: tab.cookieStoreId,
         value: 'value',
       };
-      const targets = () => registryStore.getState().cleanupTargets;
+      const targets = () => registryStore.getState().trackedOrigins;
       const refresh = jest
         .spyOn(BrowserActionService, 'scheduleTabActionUpdate')
         .mockResolvedValue(undefined);

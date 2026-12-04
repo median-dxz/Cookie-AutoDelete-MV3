@@ -1,17 +1,17 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import browser from 'webextension-polyfill';
 
-import type { CleanupTarget } from '../typings/Global';
+import type { TrackedOrigin } from '../typings/Cleanup';
 import { resetAll } from './SharedActions';
 import { parseTabUrl } from '../services/Libs';
 
-const initialState: CleanupTarget[] = [];
+const initialState: TrackedOrigin[] = [];
 
-const isSameCleanupTarget = (a: CleanupTarget, b: CleanupTarget): boolean => {
+const isSameTrackedOrigin = (a: TrackedOrigin, b: TrackedOrigin): boolean => {
   return a.origin === b.origin && a.cookieStoreId === b.cookieStoreId;
 };
 
-export const makeCleanupTarget = (tab: Partial<browser.Tabs.Tab>) => {
+export const makeTrackedOrigin = (tab: Partial<browser.Tabs.Tab>) => {
   const { url, cookieStoreId, incognito } = tab;
   if (incognito) {
     return;
@@ -28,23 +28,23 @@ export const makeCleanupTarget = (tab: Partial<browser.Tabs.Tab>) => {
   };
 };
 
-const cleanupTargetsSlice = createSlice({
-  name: 'CleanupTargets',
+const trackedOriginsSlice = createSlice({
+  name: 'TrackedOrigins',
   initialState,
   reducers: {
-    addCleanupTarget(state, action: PayloadAction<CleanupTarget | undefined>) {
+    addTrackedOrigin(state, action: PayloadAction<TrackedOrigin | undefined>) {
       if (!action.payload) {
         return;
       }
       const newTarget = action.payload;
 
-      if (!state.some((target) => isSameCleanupTarget(target, newTarget))) {
+      if (!state.some((target) => isSameTrackedOrigin(target, newTarget))) {
         state.push(newTarget);
       }
     },
-    removeCleanupTarget(
+    removeTrackedOrigin(
       state,
-      action: PayloadAction<CleanupTarget | undefined>,
+      action: PayloadAction<TrackedOrigin | undefined>,
     ) {
       if (!action.payload) {
         return;
@@ -52,7 +52,7 @@ const cleanupTargetsSlice = createSlice({
       const toRemove = action.payload;
 
       const index = state.findIndex((target) =>
-        isSameCleanupTarget(target, toRemove),
+        isSameTrackedOrigin(target, toRemove),
       );
       if (index !== -1) {
         state.splice(index, 1);
@@ -67,7 +67,7 @@ const cleanupTargetsSlice = createSlice({
   },
 });
 
-export const { addCleanupTarget, removeCleanupTarget } =
-  cleanupTargetsSlice.actions;
+export const { addTrackedOrigin, removeTrackedOrigin } =
+  trackedOriginsSlice.actions;
 
-export default cleanupTargetsSlice.reducer;
+export default trackedOriginsSlice.reducer;

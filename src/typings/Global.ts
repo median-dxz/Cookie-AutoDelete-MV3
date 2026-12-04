@@ -58,8 +58,3 @@ export type CADLogItem = Readonly<{
   msg?: string;
   x?: any;
 }>;
-
-export type CleanupTarget = Readonly<{
-  origin: string;
-  cookieStoreId?: string;
-}>;

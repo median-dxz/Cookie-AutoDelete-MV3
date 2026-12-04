@@ -297,7 +297,7 @@ browser.runtime.onInstalled.addListener(
 browser.runtime.onInstalled.addListener(
   StoreUser.withStoreReady((store) => async (details) => {
     if (details.reason === 'install' || details.reason === 'update') {
-      await TabEvents.collectOpenCleanupTargets();
+      await TabEvents.collectOpenTrackedOrigins();
     }
     
     await checkIfProtected(store.getState());

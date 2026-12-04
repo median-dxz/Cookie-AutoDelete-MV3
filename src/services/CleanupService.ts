@@ -17,7 +17,7 @@ import type {
   CleanReasonObject,
   CleanupProperties,
   CleanupPropertiesInternal,
-  CookiePropertiesCleanup,
+  PreparedCookie,
 } from '../typings/Cleanup';
 import {
   BrowserName,
@@ -60,8 +60,8 @@ import {
 export const prepareCookie = (
   cookie: browser.Cookies.Cookie,
   debug = false,
-): CookiePropertiesCleanup => {
-  const cookieProperties: CookiePropertiesCleanup = {
+): PreparedCookie => {
+  const cookieProperties: PreparedCookie = {
     ...cookie,
     hostname: '',
     mainDomain: '',
@@ -100,7 +100,7 @@ export const prepareCookie = (
 /** Returns an object representing the cookie with internal flags */
 export const isSafeToClean = (
   state: State,
-  cookieProperties: CookiePropertiesCleanup,
+  cookieProperties: PreparedCookie,
   cleanupProperties: CleanupPropertiesInternal,
 ): CleanReasonObject => {
   const debug = getSetting(state, SettingID.DEBUG_MODE) as boolean;
